@@ -1,0 +1,77 @@
+name: 'PR Size Labeler Lite'
+description: 'Label pull requests by size (XS to XL) from changed lines, with optional ignore patterns.'
+author: 'plugin-studio'
+branding:
+  icon: 'tag'
+  color: 'blue'
+inputs:
+  github-token:
+    description: 'Token with pull-requests: write permission'
+    required: false
+    default: ${{ github.token }}
+  xs-max:
+    description: 'Max changed lines for size/XS'
+    required: false
+    default: '10'
+  s-max:
+    description: 'Max changed lines for size/S'
+    required: false
+    default: '50'
+  m-max:
+    description: 'Max changed lines for size/M'
+    required: false
+    default: '200'
+  l-max:
+    description: 'Max changed lines for size/L (above is size/XL)'
+    required: false
+    default: '500'
+  ignore-pattern:
+    description: 'Extended regex of file paths to ignore (for example lockfiles). Empty to ignore nothing.'
+    required: false
+    default: '(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.lock)$'
+outputs:
+  size:
+    description: 'Applied label, for example size/M'
+    value: ${{ steps.calc.outputs.size }}
+  lines:
+    description: 'Changed lines counted'
+    value: ${{ steps.calc.outputs.lines }}
+runs:
+  using: 'composite'
+  steps:
+    - id: calc
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        XS: ${{ inputs.xs-max }}
+        S: ${{ inputs.s-max }}
+        M: ${{ inputs.m-max }}
+        L: ${{ inputs.l-max }}
+        IGNORE: ${{ inputs.ignore-pattern }}
+      run: |
+        set -euo pipefail
+        if [ -z "${PR_NUMBER:-}" ]; then
+          echo "This action must run on a pull_request event." >&2
+          exit 1
+        fi
+        lines=$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files" \
+          --jq '.[] | [.filename, (.additions + .deletions)] | @tsv' \
+          | awk -F'\t' -v ig="${IGNORE}" '{ if (ig == "" || $1 !~ ig) sum += $2 } END { print sum + 0 }')
+        if   [ "$lines" -le "$XS" ]; then size="size/XS"
+        elif [ "$lines" -le "$S" ];  then size="size/S"
+        elif [ "$lines" -le "$M" ];  then size="size/M"
+        elif [ "$lines" -le "$L" ];  then size="size/L"
+        else size="size/XL"; fi
+        echo "size=${size}" >> "$GITHUB_OUTPUT"
+        echo "lines=${lines}" >> "$GITHUB_OUTPUT"
+        # Remove old size labels, then add the new one (creates the label if missing).
+        for old in size/XS size/S size/M size/L size/XL; do
+          if [ "$old" != "$size" ]; then
+            gh pr edit "$PR_NUMBER" --repo "$REPO" --remove-label "$old" 2>/dev/null || true
+          fi
+        done
+        gh label create "$size" --repo "$REPO" --force >/dev/null 2>&1 || true
+        gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$size"
+        echo "PR #${PR_NUMBER}: ${lines} changed lines -> ${size}"

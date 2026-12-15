@@ -1,0 +1,14 @@
+name: PR size
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  pull-requests: write
+  contents: read
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ilovecodingma/pr-size-labeler@v1
+        with:
+          s-max: '40'
