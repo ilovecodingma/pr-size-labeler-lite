@@ -15,7 +15,7 @@ jobs:
   label:
     runs-on: ubuntu-latest
     steps:
-      - uses: ilovecodingma/pr-size-labeler@v1
+      - uses: ilovecodingma/pr-size-labeler-lite@v1
 ```
 
 ## Inputs
